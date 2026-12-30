@@ -8,6 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.mytube.data.Library
+import dev.mytube.data.Repository
 import dev.mytube.data.VideoItem
 
 /** App logo: an original red play-circle mark plus the "MyTube" wordmark. */
@@ -112,10 +116,12 @@ fun VideoRow(
     subtitle: String,
     thumbnail: String?,
     onClick: () -> Unit,
+    url: String? = null,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (url != null) Modifier.prefetchOnPress(url) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -150,12 +156,36 @@ fun VideoRow(
     }
 }
 
+/**
+ * Starts loading a video as soon as a finger rests on it, before the tap is even finished.
+ * Only when the finger stays still for a moment (or lifts quickly), so scrolling past videos
+ * doesn't load each one.
+ */
+fun Modifier.prefetchOnPress(url: String): Modifier = pointerInput(url) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        // true = finger moved (scrolling), false = lifted, null = still resting after 60 ms
+        val outcome = withTimeoutOrNull(60) {
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                if (!change.pressed) return@withTimeoutOrNull false
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    return@withTimeoutOrNull true
+                }
+            }
+            @Suppress("UNREACHABLE_CODE") true
+        }
+        if (outcome != true) Repository.prefetch(url)
+    }
+}
+
 /** Big home-feed card: full-width thumbnail, then avatar + title + meta line. */
 @Composable
 fun VideoCard(video: VideoItem, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
+            .prefetchOnPress(video.url)
             .clickable(onClick = onClick)
             .padding(bottom = 20.dp),
     ) {

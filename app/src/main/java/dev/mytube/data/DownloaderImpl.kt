@@ -11,7 +11,8 @@ import java.util.concurrent.TimeUnit
 /** The HTTP client NewPipeExtractor uses for every request to YouTube. */
 class DownloaderImpl private constructor() : Downloader() {
 
-    private val client = OkHttpClient.Builder()
+    /** Shared with the video player, so connections to YouTube get reused. */
+    val client: OkHttpClient = OkHttpClient.Builder()
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 

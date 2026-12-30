@@ -1,6 +1,9 @@
 package dev.mytube.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -15,6 +18,7 @@ import org.schabi.newpipe.extractor.stream.Description
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
+import java.util.concurrent.ConcurrentHashMap
 
 /** A page of videos plus a way to load the next one (null when there is no more). */
 class FeedPage(
@@ -108,8 +112,40 @@ object Repository {
         runCatching { yt.suggestionExtractor.suggestionList(query) }.getOrDefault(emptyList())
     }
 
-    suspend fun streamInfo(url: String): StreamInfo = withContext(Dispatchers.IO) {
-        StreamInfo.getInfo(yt, url)
+    // ---- video info, shared and kept for a few minutes ----
+    // A fetch started early (finger touching a video) is reused when the video opens.
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private const val KEEP_MS = 5 * 60 * 1000L // stream links stay valid for hours; this is plenty
+    private val infos = ConcurrentHashMap<String, Pair<Long, Deferred<StreamInfo>>>()
+
+    private fun key(url: String) = Ids.videoId(url) ?: url
+
+    private fun <T> cached(
+        map: ConcurrentHashMap<String, Pair<Long, Deferred<T>>>,
+        url: String,
+        fetch: () -> T,
+    ): Deferred<T> {
+        val k = key(url)
+        val now = System.currentTimeMillis()
+        map[k]?.let { (at, job) ->
+            // isCancelled is also true for a fetch that failed: try again in that case
+            if (now - at < KEEP_MS && !job.isCancelled) return job
+        }
+        return scope.async { fetch() }.also { map[k] = now to it }
+    }
+
+    /** Video info: details, up next and streams. */
+    suspend fun streamInfo(url: String): StreamInfo = cached(infos, url) { StreamInfo.getInfo(yt, url) }.await()
+
+    /** Start loading a video before it's opened (as soon as a finger rests on it). */
+    fun prefetch(url: String) {
+        cached(infos, url) { StreamInfo.getInfo(yt, url) }
+    }
+
+    /** Drop what's kept for a video, e.g. to retry with fresh links after a playback error. */
+    fun forget(url: String) {
+        infos.remove(key(url))
     }
 }
 

@@ -87,6 +87,7 @@ class PlayerController(app: Application) : AndroidViewModel(app) {
         val url = currentUrl ?: return
         playbackError = null
         if (state !is WatchState.Ready) state = WatchState.Loading
+        if (resume) Repository.forget(url) // retrying: fetch fresh info instead of the kept copy
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             try {

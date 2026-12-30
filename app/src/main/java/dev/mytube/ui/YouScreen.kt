@@ -99,6 +99,7 @@ fun YouScreen(onOpen: (VideoItem) -> Unit, onSignIn: () -> Unit) {
                         subtitle = dotJoin(v.channelName, viewsText(v.viewCount, v.isLive)),
                         thumbnail = v.thumbnail,
                         onClick = { onOpen(v) },
+                        url = v.url,
                     )
                 }
             }

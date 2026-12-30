@@ -5,7 +5,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import dev.mytube.data.DownloaderImpl
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
@@ -25,11 +25,10 @@ object YouTubeDataSource {
     private val requestNumber = AtomicLong(0)
 
     fun factory(): DataSource.Factory {
-        val http = DefaultHttpDataSource.Factory()
+        // OkHttp (shared with MyTube's other requests) keeps connections open and lets the video
+        // and audio streams share one HTTP/2 connection, instead of a new handshake for each
+        val http = OkHttpDataSource.Factory(DownloaderImpl.instance.client)
             .setDefaultRequestProperties(mapOf("User-Agent" to DownloaderImpl.USER_AGENT))
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
         return ResolvingDataSource.Factory(http) { spec -> adapt(spec) }
     }
 

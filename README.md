@@ -80,6 +80,14 @@ MyTube keeps the YouTube cookies from that page (on the phone only) and signs it
 YouTube's web API with them, as a browser does (`data/YouTubeAccount.kt`). Using an account in an unofficial app is
 against YouTube's terms, so there is some risk to the account.
 
+## Faster taps
+
+Loading starts as soon as a finger rests on a video (`prefetchOnPress` in `ui/Components.kt`);
+the fetch is shared and kept for 5 minutes (`Repository.streamInfo`), so opening the video reuses
+it. YouTube's player script is prepared at app start, and playback starts after 1 s of buffer.
+The player uses OkHttp (shared with MyTube's other requests, `player/YouTubeDataSource.kt`), so
+video and audio share one connection to YouTube's video server.
+
 ## Project layout
 
 ```
