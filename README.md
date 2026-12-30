@@ -23,7 +23,7 @@ system.
 
 The app stays installed after you unplug the phone.
 
-## What works in v0.1
+## Basics
 
 - Home feed with topic chips (trending music, gaming, live, podcasts, trailers, plus
   search-based topics), with infinite scroll and loading placeholders
@@ -34,7 +34,7 @@ The app stays installed after you unplug the phone.
   rotate (or tap ⛶) for fullscreen
 - Share a YouTube link from any app to MyTube to open it
 
-## Mini-player and picture-in-picture (v0.4)
+## Mini-player and picture-in-picture
 
 - Swipe a playing video down: it shrinks into a small floating video and keeps playing while
   you browse. Drag it anywhere (it snaps to the nearer side), tap it to open the full page,
@@ -52,7 +52,7 @@ is shared through `player/PlayerHolder.kt`.
 The one player lives in `ui/PlayerController.kt`; the watch page / floating video is
 `WatchPanel` in `ui/WatchScreen.kt`; picture-in-picture is set up in `MainActivity.kt`.
 
-## Shorts (v0.5)
+## Shorts
 
 Shorts are kept out of Home, Subscriptions, search and up next, and get their own tab: a
 full-screen feed you swipe up through, one looping Short at a time. It shows the newest Shorts
@@ -60,7 +60,7 @@ from your channels mixed with popular ones (`Recommender.shorts()`, `ui/ShortsSc
 A video counts as a Short when YouTube flags it, or when a channel feed links it as
 `youtube.com/shorts/…`.
 
-## Signing in to YouTube (v0.7)
+## Signing in to YouTube
 
 You tab → "Sign in to YouTube" opens Google's own sign-in page. Once signed in:
 
