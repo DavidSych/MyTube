@@ -15,7 +15,9 @@ import android.util.Rational
 import androidx.activity.compose.LocalActivity
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -44,14 +46,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Subscriptions
@@ -68,7 +68,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.NavHost
@@ -79,12 +78,15 @@ import dev.mytube.ui.HomeScreen
 import dev.mytube.ui.MT
 import dev.mytube.ui.MyTubeTheme
 import dev.mytube.ui.SearchScreen
+import dev.mytube.ui.ShortsScreen
+import dev.mytube.ui.SignInScreen
 import dev.mytube.ui.SubscriptionsScreen
 import dev.mytube.ui.YouScreen
 import dev.mytube.ui.PanelState
 import dev.mytube.ui.PlayerController
 import dev.mytube.ui.WatchPanel
 import dev.mytube.data.VideoItem
+import dev.mytube.data.YouTubeAccount
 
 class MainActivity : ComponentActivity() {
     /** The app's one player; the same instance the screens get from viewModel(). */
@@ -230,6 +232,7 @@ private object Routes {
     const val SHORTS = "shorts"
     const val SUBSCRIPTIONS = "subscriptions"
     const val YOU = "you"
+    const val SIGN_IN = "signin"
     val TABS = setOf(HOME, SHORTS, SUBSCRIPTIONS, YOU)
 }
 
@@ -246,10 +249,27 @@ private fun MyTubeNav(player: PlayerController, startUrl: String?, inPip: Boolea
     val openItem: (VideoItem) -> Unit = { player.open(it.url, it) }
     val openUrl: (String) -> Unit = { player.open(it) }
     val goTab: (String) -> Unit = { target ->
+        // Switching to another tab closes the floating mini video, as if dropped on ✕
+        if (target != route) player.close()
         nav.navigate(target) {
             popUpTo(Routes.HOME) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    // Google's sign-in page; a playing video shrinks to the mini-player first
+    val signIn: () -> Unit = {
+        player.minimize()
+        if (route != Routes.SIGN_IN) nav.navigate(Routes.SIGN_IN)
+    }
+    // e.g. tapping Subscribe while signed out
+    val signInRequests = YouTubeAccount.signInRequests
+    var handledRequests by rememberSaveable { mutableIntStateOf(signInRequests) }
+    LaunchedEffect(signInRequests) {
+        if (signInRequests > handledRequests) {
+            handledRequests = signInRequests
+            signIn()
         }
     }
 
@@ -268,21 +288,26 @@ private fun MyTubeNav(player: PlayerController, startUrl: String?, inPip: Boolea
                     HomeScreen(
                         onOpen = openItem,
                         onSearch = { nav.navigate(Routes.SEARCH) },
-                        onImport = { goTab(Routes.YOU) },
+                        onSignIn = signIn,
                     )
                 }
                 composable(Routes.SEARCH) {
                     SearchScreen(onOpen = openItem, onBack = { nav.popBackStack() })
                 }
-                composable(Routes.SHORTS) { ComingSoon("Shorts") }
+                composable(Routes.SHORTS) { ShortsScreen(onEnter = { player.player.pause() }) }
                 composable(Routes.SUBSCRIPTIONS) {
                     SubscriptionsScreen(
                         onOpen = openItem,
                         onSearch = { nav.navigate(Routes.SEARCH) },
-                        onImport = { goTab(Routes.YOU) },
+                        onSignIn = signIn,
                     )
                 }
-                composable(Routes.YOU) { YouScreen(onOpenUrl = openUrl) }
+                composable(Routes.YOU) {
+                    YouScreen(onOpen = openItem, onSignIn = signIn)
+                }
+                composable(Routes.SIGN_IN) {
+                    SignInScreen(onDone = { nav.popBackStack() }, onCancel = { nav.popBackStack() })
+                }
             }
             if (showTabs) BottomBar(route, goTab)
         }
@@ -326,21 +351,5 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(
     ) {
         Icon(icon, label, tint = MT.Text, modifier = Modifier.size(24.dp))
         Text(label, color = if (selected) MT.Text else MT.Text.copy(alpha = 0.85f), fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun ComingSoon(name: String) {
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(name, color = MT.Text, fontSize = 20.sp)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Coming in a later version of MyTube.",
-                color = MT.TextSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
     }
 }

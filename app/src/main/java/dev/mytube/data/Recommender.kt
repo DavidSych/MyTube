@@ -17,83 +17,24 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.exp
 
 /**
- * Builds a personal "For you" feed on the phone, from your subscriptions and history:
- * 1. Each channel gets a score: subscribed = +1, plus every video you watched from it
- *    (recent watches count more).
- * 2. New uploads from the top channels are ranked by channel score × freshness.
- * 3. Videos related to what you watched recently are mixed in, so new channels show up too.
- * Anything you've already watched is left out.
+ * Picks for the Shorts tab, made on the phone: the newest Shorts from your channels, mixed with
+ * popular Shorts. A channel's score: subscribed = +1, plus each video you watched from it in
+ * MyTube (recent ones count more). Home and Subscriptions come from YouTube when you sign in.
  */
 object Recommender {
     private const val CHANNELS_PER_PAGE = 24
-    private const val SEEDS_PER_PAGE = 3
     private const val CACHE_MS = 20 * 60 * 1000L
     private const val DAY_MS = 86_400_000.0
 
     private val yt = ServiceList.YouTube
     private val network = Semaphore(6) // be gentle: at most 6 requests at once
     private val uploadsCache = ConcurrentHashMap<String, Pair<Long, List<VideoItem>>>()
-    private val relatedCache = ConcurrentHashMap<String, List<VideoItem>>()
     private val avatarLookups = ConcurrentHashMap.newKeySet<String>()
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun invalidate() = uploadsCache.clear()
 
-    // ---- For you ----
-
-    suspend fun forYou(): FeedPage {
-        val ranked = channelScores()
-        val seeds = Library.history.distinctBy { it.videoUrl }.take(30)
-        return page(ranked, seeds, 0)
-    }
-
-    private suspend fun page(
-        ranked: List<Pair<String, Double>>,
-        seeds: List<WatchEntry>,
-        index: Int,
-    ): FeedPage = coroutineScope {
-        val channels = ranked.drop(index * CHANNELS_PER_PAGE).take(CHANNELS_PER_PAGE)
-        val seedBatch = seeds.drop(index * SEEDS_PER_PAGE).take(SEEDS_PER_PAGE)
-        if (channels.isEmpty() && seedBatch.isEmpty()) return@coroutineScope FeedPage(emptyList(), null)
-
-        val top = ranked.firstOrNull()?.second ?: 1.0
-        val uploadJobs = channels.map { (url, score) ->
-            async { channelUploads(url).map { it to score / top } }
-        }
-        val relatedJobs = seedBatch.map { s -> async { relatedTo(s.videoUrl) } }
-
-        val watched = Library.watchedIds()
-        val now = System.currentTimeMillis()
-        val perChannel = HashMap<String, Int>()
-        val uploads = uploadJobs.awaitAll().flatten()
-            .filter { (v, _) -> Ids.videoId(v.url) !in watched }
-            .map { (v, affinity) ->
-                val ageDays = v.uploadedAt?.let { (now - it) / DAY_MS } ?: 30.0
-                v to (0.35 + affinity) * exp(-ageDays / 4.0)
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
-            .filter { v -> // at most 2 per channel per page, for variety
-                val key = v.channelUrl ?: v.channelName
-                val n = perChannel.getOrDefault(key, 0)
-                if (n < 2) { perChannel[key] = n + 1; true } else false
-            }
-            .take(30)
-
-        val related = relatedJobs.awaitAll().flatten()
-            .filter { Ids.videoId(it.url) !in watched }
-            .distinctBy { it.url }
-
-        fetchMissingAvatars(uploads)
-
-        val more = ranked.size > (index + 1) * CHANNELS_PER_PAGE ||
-            seeds.size > (index + 1) * SEEDS_PER_PAGE
-        val next: (suspend () -> FeedPage)? =
-            if (more) { { page(ranked, seeds, index + 1) } } else null
-        FeedPage(interleave(uploads, related).distinctBy { it.url }, next)
-    }
-
-    /** Two uploads, then one related video, and so on. */
+    /** Two from the first list, then one from the second, and so on. */
     private fun interleave(a: List<VideoItem>, b: List<VideoItem>): List<VideoItem> = buildList {
         val ia = a.iterator()
         val ib = b.iterator()
@@ -116,29 +57,58 @@ object Recommender {
         return scores.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
-    // ---- Subscriptions tab ----
+    // ---- Shorts tab ----
 
-    /** Latest uploads of every subscription, newest first. Reports progress as it goes. */
-    suspend fun subscriptionUploads(onProgress: (done: Int, total: Int, soFar: List<VideoItem>) -> Unit) {
-        val scores = channelScores().toMap()
-        val channels = Library.subscriptions.map { it.channelUrl }
-            .sortedByDescending { scores[it] ?: 0.0 } // favourites first
-        val collected = mutableListOf<VideoItem>()
-        var done = 0
-        coroutineScope {
-            channels.map { url ->
-                async {
-                    val items = channelUploads(url)
-                    synchronized(collected) {
-                        collected += items
-                        done++
-                        onProgress(done, channels.size, collected.sortedByDescending { it.uploadedAt ?: 0L }.take(400))
-                    }
-                }
-            }.awaitAll()
+    /**
+     * Shorts for the Shorts tab: the newest Shorts from your channels (same scores as above),
+     * mixed with popular Shorts from search so there's always something to swipe.
+     */
+    suspend fun shorts(): FeedPage = shortsPage(channelScores(), 0, discovery = null)
+
+    private suspend fun shortsPage(
+        ranked: List<Pair<String, Double>>,
+        index: Int,
+        discovery: (suspend () -> FeedPage)?,
+    ): FeedPage = coroutineScope {
+        val channels = ranked.drop(index * CHANNELS_PER_PAGE).take(CHANNELS_PER_PAGE)
+        val top = ranked.firstOrNull()?.second ?: 1.0
+        val personalJobs = channels.map { (url, score) ->
+            async { channelUploads(url).filter { it.isShort }.map { it to score / top } }
         }
-        fetchMissingAvatars(collected.sortedByDescending { it.uploadedAt ?: 0L }.take(60))
+        val discoveryJob = async {
+            runCatching {
+                if (index == 0) Repository.search(SHORTS_QUERY, shorts = true) else discovery?.invoke()
+            }.getOrNull()
+        }
+
+        val watched = Library.watchedIds()
+        val now = System.currentTimeMillis()
+        val personal = personalJobs.awaitAll().flatten()
+            .filter { (v, _) -> Ids.videoId(v.url) !in watched }
+            .map { (v, affinity) ->
+                val ageDays = v.uploadedAt?.let { (now - it) / DAY_MS } ?: 30.0
+                v to (0.35 + affinity) * exp(-ageDays / 7.0)
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .take(30)
+        val found = discoveryJob.await()
+        val popular = found?.items.orEmpty().filter { Ids.videoId(it.url) !in watched }
+
+        fetchMissingAvatars(personal)
+
+        val moreChannels = ranked.size > (index + 1) * CHANNELS_PER_PAGE
+        val nextDiscovery = found?.next
+        val next: (suspend () -> FeedPage)? =
+            if (moreChannels || nextDiscovery != null) {
+                { shortsPage(ranked, index + 1, nextDiscovery) }
+            } else {
+                null
+            }
+        FeedPage(interleave(personal, popular).distinctBy { Ids.videoId(it.url) ?: it.url }, next)
     }
+
+    private const val SHORTS_QUERY = "#shorts"
 
     // ---- network helpers ----
 
@@ -155,16 +125,6 @@ object Recommender {
             }
         }
         uploadsCache[channelUrl] = System.currentTimeMillis() to items
-        return items
-    }
-
-    private suspend fun relatedTo(videoUrl: String): List<VideoItem> {
-        relatedCache[videoUrl]?.let { return it }
-        val items = network.withPermit {
-            runCatching { Repository.streamInfo(videoUrl).relatedItems.toVideos().take(8) }
-                .getOrDefault(emptyList())
-        }
-        if (items.isNotEmpty()) relatedCache[videoUrl] = items
         return items
     }
 

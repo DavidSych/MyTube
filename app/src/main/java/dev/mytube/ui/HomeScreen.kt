@@ -43,10 +43,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.mytube.data.FeedSource
-import dev.mytube.data.Library
-import dev.mytube.data.Recommender
 import dev.mytube.data.Repository
 import dev.mytube.data.VideoItem
+import dev.mytube.data.YouTubeAccount
 
 /** Home-feed topic chips. The first one is your personal feed once you've imported data. */
 private val TopicChips: List<Pair<String, FeedSource>> = listOf(
@@ -66,22 +65,24 @@ private val TrendingMix = FeedSource.Mix(
     listOf("trending_music", "trending_gaming", "trending_movies_and_shows", "trending_podcasts_episodes"),
 )
 
+/** Your personal feed comes from YouTube, so it needs you signed in. */
+private fun hasPersonalFeed() = YouTubeAccount.signedIn
+
 private fun chips(): List<Pair<String, FeedSource>> =
-    listOf((if (Library.isEmpty) "All" else "For you") to (if (Library.isEmpty) TrendingMix else FeedSource.ForYou)) +
-        TopicChips
+    listOf(if (hasPersonalFeed()) "For you" to FeedSource.ForYou else "All" to TrendingMix) + TopicChips
 
 class HomeViewModel : ViewModel() {
     val feed = FeedState(viewModelScope)
     var selected by mutableIntStateOf(-1); private set
     private var seenVersion = -1
 
-    /** Called on screen start and whenever your library changes (e.g. after an import). */
-    fun sync(libraryVersion: Int) {
-        val changed = libraryVersion != seenVersion
-        seenVersion = libraryVersion
+    /** Called on screen start and whenever you sign in or out. */
+    fun sync(version: Int) {
+        val changed = version != seenVersion
+        seenVersion = version
         when {
             selected < 0 -> select(0)
-            changed && selected == 0 -> { Recommender.invalidate(); load() }
+            changed && selected == 0 -> load()
         }
     }
 
@@ -92,7 +93,6 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refresh() {
-        Recommender.invalidate()
         val source = chips()[selected].second
         feed.refresh { Repository.feed(source) }
     }
@@ -105,9 +105,10 @@ class HomeViewModel : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpen: (VideoItem) -> Unit, onSearch: () -> Unit, onImport: () -> Unit) {
+fun HomeScreen(onOpen: (VideoItem) -> Unit, onSearch: () -> Unit, onSignIn: () -> Unit) {
     val vm: HomeViewModel = viewModel()
-    val version = Library.version
+    // Reload the first chip after signing in or out
+    val version = if (YouTubeAccount.signedIn) 1 else 0
     LaunchedEffect(version) { vm.sync(version) }
     val listState = rememberLazyListState()
     LoadMoreWhenNearEnd(listState, vm.feed)
@@ -124,8 +125,8 @@ fun HomeScreen(onOpen: (VideoItem) -> Unit, onSearch: () -> Unit, onImport: () -
                 item(key = "chips") {
                     Chips(chips().map { it.first }, vm.selected, vm::select)
                 }
-                if (Library.isEmpty && vm.selected == 0) {
-                    item(key = "import") { ImportBanner(onImport) }
+                if (!hasPersonalFeed() && vm.selected == 0) {
+                    item(key = "signin") { SignInBanner(onSignIn) }
                 }
                 feedItems(vm.feed, onOpen)
             }
@@ -134,7 +135,7 @@ fun HomeScreen(onOpen: (VideoItem) -> Unit, onSearch: () -> Unit, onImport: () -
 }
 
 @Composable
-private fun ImportBanner(onImport: () -> Unit) {
+private fun SignInBanner(onSignIn: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -146,13 +147,12 @@ private fun ImportBanner(onImport: () -> Unit) {
         Text("Make this feed yours", color = MT.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Import your YouTube subscriptions and watch history from Google Takeout. " +
-                "It stays on this phone; your Google account is never used.",
+            "Sign in to YouTube to see your own recommendations and subscriptions here, without ads.",
             color = MT.TextSecondary,
             fontSize = 13.sp,
         )
         Spacer(Modifier.height(12.dp))
-        Pill("Import", onClick = onImport, background = MT.Text, textColor = MT.Background)
+        Pill("Sign in", onClick = onSignIn, background = MT.Text, textColor = MT.Background)
     }
 }
 

@@ -49,8 +49,9 @@ object Ids {
 }
 
 /**
- * Your subscriptions, watch history and a cache of channel pictures, stored only on this
- * phone (app storage, removed if you uninstall). Compose state, so screens update by themselves.
+ * Kept on the phone: a copy of your YouTube subscriptions (for Subscribe buttons, the channel row
+ * and Shorts picks), what you've watched in MyTube (so Shorts skip it), and channel pictures.
+ * Compose state, so screens update by themselves. Cleared when you sign out.
  */
 object Library {
     private const val TAG = "Library"
@@ -66,10 +67,8 @@ object Library {
     var history by mutableStateOf<List<WatchEntry>>(emptyList()); private set
     private val avatars = mutableStateMapOf<String, String>()
 
-    /** Goes up when an import or "clear" changes things enough to rebuild the home feed. */
+    /** Goes up when the subscription list is replaced or cleared. */
     var version by mutableIntStateOf(0); private set
-
-    val isEmpty get() = subscriptions.isEmpty() && history.isEmpty()
 
     fun init(context: Context) {
         file = File(context.filesDir, "library.json")
@@ -84,13 +83,20 @@ object Library {
     }
 
     fun toggleSubscription(channelUrl: String?, name: String) {
+        // Subscriptions live in your YouTube account: signed out, offer to sign in instead
+        if (!YouTubeAccount.signedIn) {
+            YouTubeAccount.requestSignIn()
+            return
+        }
         val key = Ids.channelUrl(channelUrl) ?: return
-        subscriptions = if (isSubscribed(key)) {
-            subscriptions.filterNot { it.channelUrl == key }
-        } else {
+        val subscribe = !isSubscribed(key)
+        subscriptions = if (subscribe) {
             listOf(Subscription(key, name)) + subscriptions
+        } else {
+            subscriptions.filterNot { it.channelUrl == key }
         }
         save()
+        YouTubeAccount.setSubscribed(key, subscribe) // also on YouTube, when signed in
     }
 
     // ---- history ----
@@ -129,25 +135,16 @@ object Library {
         }
     }
 
-    // ---- import / clear ----
+    // ---- syncing with YouTube ----
 
-    fun importData(subs: List<Subscription>, hist: List<WatchEntry>) {
-        val known = subscriptions.map { it.channelUrl }.toHashSet()
-        subscriptions = subscriptions + subs.filter { known.add(it.channelUrl) }
-        history = (history + hist)
-            .sortedByDescending { it.watchedAt }
-            .distinctBy { it.videoUrl }
-            .take(MAX_HISTORY)
+    /** Replaces the subscription list with the one from your YouTube account. */
+    fun replaceSubscriptions(subs: List<Subscription>) {
+        subscriptions = subs.distinctBy { it.channelUrl }
         version++
         save(immediately = true)
     }
 
-    fun clearHistory() {
-        history = emptyList()
-        version++
-        save(immediately = true)
-    }
-
+    /** On sign-out: forget everything that belonged to the account. */
     fun clearAll() {
         subscriptions = emptyList()
         history = emptyList()

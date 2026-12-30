@@ -22,26 +22,38 @@ class FeedPage(
     val next: (suspend () -> FeedPage)?,
 )
 
+/** Keeps only the videos [keep] accepts, on this page and every page after it. */
+fun FeedPage.filterItems(keep: (VideoItem) -> Boolean): FeedPage {
+    val more = next ?: return FeedPage(items.filter(keep), null)
+    return FeedPage(items.filter(keep)) { more().filterItems(keep) }
+}
+
 /** Where a home-feed chip gets its videos from. */
 sealed interface FeedSource {
     data class Kiosk(val id: String) : FeedSource
     data class Search(val query: String) : FeedSource
     data class Mix(val kioskIds: List<String>) : FeedSource
-    /** Personal feed built from your subscriptions and history. */
+    /** Your YouTube home feed (signed in). */
     data object ForYou : FeedSource
 }
 
 object Repository {
     private val yt = ServiceList.YouTube
 
+    /** Normal videos only: Shorts live in the Shorts tab. */
     suspend fun feed(source: FeedSource): FeedPage = when (source) {
         is FeedSource.Kiosk -> kiosk(source.id)
-        is FeedSource.Search -> search(source.query)
+        is FeedSource.Search -> searchAll(source.query)
         is FeedSource.Mix -> mix(source.kioskIds)
-        FeedSource.ForYou -> Recommender.forYou()
-    }
+        // Your YouTube home page (only offered when signed in)
+        FeedSource.ForYou -> YouTubeAccount.homeFeed()
+    }.filterItems { !it.isShort }
 
-    suspend fun search(query: String): FeedPage = withContext(Dispatchers.IO) {
+    /** Search results without Shorts ([shorts] = true: only Shorts). */
+    suspend fun search(query: String, shorts: Boolean = false): FeedPage =
+        searchAll(query).filterItems { it.isShort == shorts }
+
+    private suspend fun searchAll(query: String): FeedPage = withContext(Dispatchers.IO) {
         val handler = yt.searchQHFactory.fromQuery(
             query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "",
         )
@@ -114,7 +126,7 @@ fun StreamInfo.toDetails() = VideoDetails(
     descriptionHtml = description?.content.orEmpty(),
     descriptionIsHtml = description?.type == Description.HTML,
     isLive = streamType == StreamType.LIVE_STREAM || streamType == StreamType.AUDIO_LIVE_STREAM,
-    related = relatedItems.toVideos(),
+    related = relatedItems.toVideos().filterNot { it.isShort }, // Shorts live in the Shorts tab
 )
 
 internal fun List<InfoItem>.toVideos() =

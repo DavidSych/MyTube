@@ -73,7 +73,8 @@ fun StreamInfoItem.toVideoItem(): VideoItem {
         durationSeconds = duration,
         isLive = streamType == StreamType.LIVE_STREAM || streamType == StreamType.AUDIO_LIVE_STREAM,
         isVerified = isUploaderVerified,
-        isShort = isShortFormContent,
+        // Search/up-next results flag Shorts; channel feeds link them as youtube.com/shorts/…
+        isShort = isShortFormContent || url.contains("/shorts/"),
     )
 }
 

@@ -3,6 +3,7 @@ package dev.mytube
 import android.app.Application
 import dev.mytube.data.DownloaderImpl
 import dev.mytube.data.Library
+import dev.mytube.data.YouTubeAccount
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -18,5 +19,6 @@ class MyTubeApp : Application() {
             Localization.fromLocale(locale),
             ContentCountry(locale.country.ifEmpty { "US" }),
         )
+        YouTubeAccount.init(this)
     }
 }

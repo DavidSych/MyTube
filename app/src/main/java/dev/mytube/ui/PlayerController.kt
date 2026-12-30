@@ -16,6 +16,7 @@ import dev.mytube.data.Library
 import dev.mytube.data.Repository
 import dev.mytube.data.VideoDetails
 import dev.mytube.data.VideoItem
+import dev.mytube.data.YouTubeAccount
 import dev.mytube.data.toDetails
 import dev.mytube.player.MediaSourceBuilder
 import dev.mytube.player.PlayerHolder
@@ -93,6 +94,7 @@ class PlayerController(app: Application) : AndroidViewModel(app) {
                 val details = info.toDetails()
                 state = WatchState.Ready(details)
                 Library.recordWatch(details.url, details.title, details.channelUrl, details.channelName)
+                YouTubeAccount.markWatched(details.url) // into your YouTube history, when signed in
                 Library.rememberAvatar(details.channelUrl, details.channelAvatar)
                 val metadata = MediaMetadata.Builder()
                     .setTitle(details.title)

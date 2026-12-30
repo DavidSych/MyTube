@@ -66,10 +66,10 @@ dependencies {
     // YouTube data (search, trending, video streams). Update this tag when YouTube breaks
     // playback: https://github.com/TeamNewPipe/NewPipeExtractor/releases
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    // JSON parser the extractor uses; needed to read signed-in YouTube answers (same version)
+    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
-    // Reads Google Takeout's watch-history.html (same version NewPipeExtractor uses)
-    implementation("org.jsoup:jsoup:1.22.2")
 
     // Video player
     val media3 = "1.8.0"

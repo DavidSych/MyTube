@@ -34,20 +34,6 @@ The app stays installed after you unplug the phone.
   rotate (or tap ⛶) for fullscreen
 - Share a YouTube link from any app to MyTube to open it
 
-## Personal feed (v0.2)
-
-MyTube never signs in to Google. Instead, import your data once from Google Takeout
-(You tab → "How?" shows the steps). It reads:
-
-- `subscriptions.csv`: your subscriptions
-- `watch-history.json` or `.html`: what you've watched (ads are skipped)
-
-The "For you" feed then ranks new uploads from channels you subscribe to or watch a lot
-(recent watches count more) and mixes in videos related to what you watched lately.
-The Subscriptions tab shows the newest uploads from all subscriptions. Subscribe buttons and
-your viewing in MyTube keep everything up to date from then on. All of it is stored only on the
-phone (`library.json` in app storage); "Clear data" in the You tab removes it.
-
 ## Mini-player and picture-in-picture (v0.4)
 
 - Swipe a playing video down: it shrinks into a small floating video and keeps playing while
@@ -66,6 +52,34 @@ is shared through `player/PlayerHolder.kt`.
 The one player lives in `ui/PlayerController.kt`; the watch page / floating video is
 `WatchPanel` in `ui/WatchScreen.kt`; picture-in-picture is set up in `MainActivity.kt`.
 
+## Shorts (v0.5)
+
+Shorts are kept out of Home, Subscriptions, search and up next, and get their own tab: a
+full-screen feed you swipe up through, one looping Short at a time. It shows the newest Shorts
+from your channels mixed with popular ones (`Recommender.shorts()`, `ui/ShortsScreen.kt`).
+A video counts as a Short when YouTube flags it, or when a channel feed links it as
+`youtube.com/shorts/…`.
+
+## Signing in to YouTube (v0.7)
+
+You tab → "Sign in to YouTube" opens Google's own sign-in page. Once signed in:
+
+- Home "For you" is your real YouTube home feed, and the Subscriptions tab is YouTube's
+  subscriptions feed (ads and Shorts left out).
+- Videos you watch in MyTube are added to your YouTube watch history, so YouTube's
+  recommendations keep learning.
+- Subscribe / Unsubscribe in MyTube also changes your YouTube subscriptions; your subscription
+  list is copied from YouTube when you sign in and each time the app starts.
+- The You tab shows your YouTube watch history.
+
+Signed out, Home shows trending and topic feeds, Shorts shows popular Shorts, and anything
+personal (Subscriptions, Subscribe buttons) asks you to sign in. Signing out also clears the
+copied subscriptions from the phone.
+
+MyTube keeps the YouTube cookies from that page (on the phone only) and signs its requests to
+YouTube's web API with them, as a browser does (`data/YouTubeAccount.kt`). Using an account in an unofficial app is
+against YouTube's terms, so there is some risk to the account.
+
 ## Project layout
 
 ```
@@ -73,9 +87,9 @@ app/src/main/java/dev/mytube/
   MyTubeApp.kt           starts NewPipeExtractor
   MainActivity.kt        navigation + bottom bar
   data/                  YouTube fetching (search, trending, video info)
-    Library.kt           subscriptions + history stored on the phone
-    TakeoutImporter.kt   reads Google Takeout exports
-    Recommender.kt       builds the "For you" and Subscriptions feeds
+    Library.kt           copy of your subscriptions, what you watched here, channel pictures
+    Recommender.kt       picks for the Shorts tab
+    YouTubeAccount.kt    YouTube sign-in: home feed, subscriptions, history
   player/                turns YouTube streams into something ExoPlayer can play
   ui/                    screens and components (theme colours live in Theme.kt)
 ```
@@ -96,7 +110,6 @@ github.com/TeamNewPipe/NewPipe). `player/YouTubeDataSource.kt` here is a slim po
 - Quality picker, playback speed, captions
 - "Continue watching" with resume positions
 - "Not interested" / hide channel to tune the feed
-- Shorts vertical swipe feed
 - SponsorBlock (skips in-video sponsor segments)
 - Comments
 
